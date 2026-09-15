@@ -22,6 +22,10 @@ def main() -> int:
     spec_path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_SPEC
     log = logging.getLogger("run")
 
+    if not spec_path.exists():
+        log.error("Spec not found: %s", spec_path)
+        return 1
+
     log.info("Starting TTS...")
     tts_code = run_tts(spec_path)
     if tts_code != 0:
@@ -34,7 +38,8 @@ def main() -> int:
         log.error("Video build failed.")
         return video_code
 
-    log.info("Done: %s", ROOT / "output" / "final_video.mp4")
+    out = ROOT / "output" / "final_video.mp4"
+    log.info("Done: %s", out)
     return 0
 
 

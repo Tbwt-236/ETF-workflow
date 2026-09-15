@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from moviepy import AudioFileClip, ImageClip, concatenate_videoclips
+from moviepy import AudioFileClip, VideoClip, concatenate_videoclips
 from PIL import Image
 
 from spec_parser import EpisodeSpec, SpecParseError, parse_episode_spec
@@ -24,6 +24,7 @@ OUTPUT_FILE = OUTPUT_DIR / "final_video.mp4"
 TARGET_W = 1080
 TARGET_H = 1920
 KEN_BURNS_END_SCALE = 1.08
+FPS = 24
 
 
 def resolve_image(scene_id: str) -> Path:
@@ -33,11 +34,13 @@ def resolve_image(scene_id: str) -> Path:
         return png
     if jpg.exists():
         return jpg
-    raise FileNotFoundError(f"Missing image for {scene_id} (expected .png or .jpg)")
+    raise FileNotFoundError(
+        f"Missing image for {scene_id} (expected .png or .jpg under {IMAGES_DIR})"
+    )
 
 
 def fit_cover_crop(image_path: Path) -> np.ndarray:
-    """Center-crop cover fit to 1080x1920."""
+    """Center-crop cover fit to 1080x1920 RGB array."""
     with Image.open(image_path) as img:
         img = img.convert("RGB")
         src_w, src_h = img.size
@@ -46,39 +49,59 @@ def fit_cover_crop(image_path: Path) -> np.ndarray:
 
         if src_ratio > target_ratio:
             new_h = src_h
-            new_w = int(src_h * target_ratio)
+            new_w = int(round(src_h * target_ratio))
         else:
             new_w = src_w
-            new_h = int(src_w / target_ratio)
+            new_h = int(round(src_w / target_ratio))
 
         left = (src_w - new_w) // 2
         top = (src_h - new_h) // 2
         cropped = img.crop((left, top, left + new_w, top + new_h))
         resized = cropped.resize((TARGET_W, TARGET_H), Image.Resampling.LANCZOS)
-        return np.array(resized)
+        return np.asarray(resized)
+
+
+def _ken_burns_frame(
+    base: np.ndarray,
+    t: float,
+    duration: float,
+    mode: str,
+) -> np.ndarray:
+    """Zoom (and optional pan) then crop back to TARGET_W x TARGET_H."""
+    progress = 0.0 if duration <= 0 else min(max(t / duration, 0.0), 1.0)
+    scale = 1.0 + (KEN_BURNS_END_SCALE - 1.0) * progress
+    new_w = max(TARGET_W, int(round(TARGET_W * scale)))
+    new_h = max(TARGET_H, int(round(TARGET_H * scale)))
+
+    scaled = Image.fromarray(base).resize((new_w, new_h), Image.Resampling.LANCZOS)
+    arr = np.asarray(scaled)
+
+    max_x = new_w - TARGET_W
+    max_y = new_h - TARGET_H
+    if mode == "pan":
+        left = int(round(max_x * progress))
+        top = max_y // 2
+    else:
+        left = max_x // 2
+        top = max_y // 2
+
+    return arr[top : top + TARGET_H, left : left + TARGET_W]
 
 
 def make_scene_clip(image_path: Path, audio_path: Path, scene_index: int):
     audio = AudioFileClip(str(audio_path))
-    duration = audio.duration
+    duration = float(audio.duration)
+    if duration <= 0:
+        audio.close()
+        raise RuntimeError(f"Audio duration is zero: {audio_path}")
+
     frame = fit_cover_crop(image_path)
+    mode = "zoom" if scene_index % 2 == 0 else "pan"
 
-    clip = ImageClip(frame).with_duration(duration)
+    def make_frame(t: float) -> np.ndarray:
+        return _ken_burns_frame(frame, t, duration, mode)
 
-    if scene_index % 2 == 0:
-        clip = clip.resized(
-            lambda t: 1 + (KEN_BURNS_END_SCALE - 1) * (t / duration)
-        )
-    else:
-        clip = clip.resized(
-            lambda t: 1 + (KEN_BURNS_END_SCALE - 1) * (t / duration)
-        ).with_position(
-            lambda t: (
-                -int((KEN_BURNS_END_SCALE - 1) * TARGET_W * 0.5 * (t / duration)),
-                0,
-            )
-        )
-
+    clip = VideoClip(make_frame, duration=duration).with_fps(FPS)
     clip = clip.with_audio(audio)
     return clip
 
@@ -87,34 +110,42 @@ def build_video(spec_path: Path) -> Path:
     spec: EpisodeSpec = parse_episode_spec(spec_path)
     clips = []
 
-    for index, scene in enumerate(spec.scenes):
-        scene_id = scene.scene_id
-        logger.info("Building scene %s...", scene_id)
+    try:
+        for index, scene in enumerate(spec.scenes):
+            scene_id = scene.scene_id
+            logger.info("Building scene %s...", scene_id)
 
-        image_path = resolve_image(scene_id)
-        audio_path = AUDIO_DIR / f"{scene_id}.mp3"
-        if not audio_path.exists():
-            raise FileNotFoundError(f"Missing audio for {scene_id}: {audio_path}")
+            image_path = resolve_image(scene_id)
+            audio_path = AUDIO_DIR / f"{scene_id}.mp3"
+            if not audio_path.exists():
+                raise FileNotFoundError(
+                    f"Missing audio for {scene_id}: {audio_path}"
+                )
 
-        clip = make_scene_clip(image_path, audio_path, index)
-        clips.append(clip)
+            clips.append(make_scene_clip(image_path, audio_path, index))
 
-    if not clips:
-        raise RuntimeError("No clips to assemble")
+        if not clips:
+            raise RuntimeError("No clips to assemble")
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    final = concatenate_videoclips(clips, method="compose")
-    final.write_videofile(
-        str(OUTPUT_FILE),
-        fps=24,
-        codec="libx264",
-        audio_codec="aac",
-        logger=None,
-    )
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        final = concatenate_videoclips(clips, method="compose")
+        final.write_videofile(
+            str(OUTPUT_FILE),
+            fps=FPS,
+            codec="libx264",
+            audio_codec="aac",
+            logger=None,
+        )
+        final.close()
+    finally:
+        for clip in clips:
+            try:
+                clip.close()
+            except Exception:
+                pass
 
-    for clip in clips:
-        clip.close()
-    final.close()
+    if not OUTPUT_FILE.exists() or OUTPUT_FILE.stat().st_size == 0:
+        raise RuntimeError(f"Output missing or empty: {OUTPUT_FILE}")
 
     return OUTPUT_FILE
 

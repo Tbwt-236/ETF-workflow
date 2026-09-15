@@ -1,7 +1,7 @@
 # AI Video MVP — Formal Specification
 
-> Status: **Approved for implementation**  
-> Scope freeze date: decisions locked in §1.3  
+> Status: **Implemented** under this directory (`ai-video-mvp/`)  
+> Scope freeze: decisions locked in §1.3  
 > Related idea: Spec-driven vertical short-drama assembly (still images + TTS + Ken Burns)
 
 ---
@@ -136,6 +136,7 @@ See `specs/episode_01.md`.
 ```text
 ai-video-mvp/
 ├── SPEC.md
+├── README.md
 ├── specs/
 │   └── episode_01.md
 ├── assets/
@@ -144,7 +145,9 @@ ai-video-mvp/
 ├── scripts/
 │   ├── spec_parser.py
 │   ├── tts_generator.py
-│   └── video_builder.py
+│   ├── video_builder.py
+│   └── make_placeholders.py
+├── tests/
 ├── output/
 ├── requirements.txt
 └── run.py
@@ -167,3 +170,4 @@ ai-video-mvp/
 |------|--------|
 | 2026-08-26 | Initial formal Spec |
 | 2026-08-26 | Moved under `ai-video-mvp/`; implementation approved |
+| 2026-09-15 | Pipeline hardened (fixed-canvas Ken Burns, tests, placeholders) |

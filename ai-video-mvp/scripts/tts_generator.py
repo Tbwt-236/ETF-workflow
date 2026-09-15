@@ -19,7 +19,6 @@ AUDIO_DIR = ROOT / "assets" / "audio"
 
 
 async def _generate_scene_audio(
-    scene_id: str,
     voiceover: str,
     voice: str,
     rate: str,
@@ -30,8 +29,7 @@ async def _generate_scene_audio(
     logger.info("Generated TTS: %s", output_path.name)
 
 
-async def generate_tts_async(spec_path: Path) -> None:
-    spec: EpisodeSpec = parse_episode_spec(spec_path)
+async def generate_tts_async(spec: EpisodeSpec) -> None:
     gs = spec.global_settings
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -39,7 +37,6 @@ async def generate_tts_async(spec_path: Path) -> None:
         output_path = AUDIO_DIR / f"{scene.scene_id}.mp3"
         logger.info("TTS for scene %s...", scene.scene_id)
         await _generate_scene_audio(
-            scene.scene_id,
             scene.voiceover,
             gs.voice,
             gs.rate,
@@ -54,7 +51,8 @@ def main(spec_path: Path | None = None) -> int:
     path = spec_path or DEFAULT_SPEC
 
     try:
-        asyncio.run(generate_tts_async(path))
+        spec = parse_episode_spec(path)
+        asyncio.run(generate_tts_async(spec))
     except SpecParseError as exc:
         logger.error("Spec parse error: %s", exc)
         return 1
@@ -62,7 +60,7 @@ def main(spec_path: Path | None = None) -> int:
         logger.error("TTS failed: %s", exc)
         return 2
 
-    logger.info("TTS complete (%d scenes)", len(parse_episode_spec(path).scenes))
+    logger.info("TTS complete (%d scenes)", len(spec.scenes))
     return 0
 
 
