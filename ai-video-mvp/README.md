@@ -39,7 +39,7 @@ python scripts/make_placeholders.py
 ## Tests
 
 ```bash
-pytest -q
+python3 -m pytest -q
 ```
 
 ## Layout
