@@ -2,7 +2,8 @@
 
 Spec-driven pipeline: Markdown episode → TTS → Ken Burns stills → vertical MP4 (1080×1920).
 
-Full product/data/pipeline rules: [SPEC.md](./SPEC.md).
+Full product/data/pipeline rules: [SPEC.md](./SPEC.md).  
+Content summary & relocate guide: [MIGRATION.md](./MIGRATION.md).
 
 ## Prerequisites
 
